@@ -1,336 +1,274 @@
-// 家庭预算网站 · 视图层：所有页面都由流水、预算、账单、目标这四份数据算出。
-import { CATEGORIES, MONTHS, TODAY, fmt, fmtSign, monthLabel, monthShort, dateLabel } from './data.js';
+// 禾间账本 · 视图层：六个页面全部由账本数据算出，不在别处写死数字。
+// 依赖 data.js 的 HeJian 与 main.js 的 Store（调用时才解析，加载顺序不敏感）。
+const Views = (() => {
+  const cats = HeJian.categories;
+  const money = (fen, decimals) => Store.money(fen, decimals);
 
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 
-// ---------- 计算（唯一事实来源：data.transactions / data.budgets / data.bills / data.goals） ----------
-export function txInMonth(data, month) {
-  return data.transactions.filter((t) => t.date.slice(0, 7) === month).sort((a, b) => (a.date < b.date ? 1 : -1));
-}
-export function monthTotals(data, month) {
-  let income = 0, expense = 0;
-  for (const t of data.transactions) {
-    if (t.date.slice(0, 7) !== month) continue;
-    if (t.type === 'income') income += t.amount; else expense += t.amount;
+  const icons = {
+    food: 'M4 11h16c-1 6-4 8-8 8s-7-2-8-8zm3 10h10M9 8l4-5m0 5 5-5',
+    home: 'm3 11 9-7 9 7M6 10v10h12V10m-8 10v-6h4v6',
+    child: 'M3 5q5-1 9 2 4-3 9-2v13q-5-1-9 2-4-3-9-2zm9 2v13',
+    travel: 'M6 15V6q0-3 6-3t6 3v9q0 2-2 2H8q-2 0-2-2zm1-5h10M8 21l2-4m6 4-2-4M9 14h1m4 0h1',
+    bills: 'm13 2-8 12h6l-1 8 9-13h-7z',
+    play: 'M12 20 4 12C-1 5 7 1 12 7c5-6 13-2 8 5z',
+    income: 'M4 9v10h16V9m-8 5V3m-4 6 4 5 4-5',
+    calendar: 'M4 6h16v15H4zm0 5h16M8 3v6m8-6v6',
+    edit: 'm4 20 5-1 11-11-4-4L5 15zm10-14 4 4',
+    search: 'M16 11a5 5 0 1 1-10 0 5 5 0 0 1 10 0zm-1 4 5 5'
+  };
+  const icon = (id) => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[id] + '"/></svg>';
+  const accent = (id) => cats[id] ? cats[id][1] : '#46846c';
+  const label = (id) => cats[id] ? cats[id][0] : HeJian.incomeLabel;
+  const glyph = (id) => '<span class="glyph" style="--accent:' + accent(id) + '">' + icon(id) + '</span>';
+
+  const heading = (title, aside) => '<section class="page-heading"><div><div class="period">' + icon('calendar') + '2026 年 11 月</div><h1>' + title + '</h1></div>' + (aside || '') + '</section>';
+  const family = () => '<div class="family"><div class="avatars" aria-hidden="true"><i>林</i><i>陈</i><i>满</i></div><div><b>林家三口</b><small>林予、陈舟和小满</small></div></div>';
+  const sectionTitle = (text, link, action) => '<div class="section-head"><h2>' + text + '</h2>' + (link ? '<a href="' + link + '">' + action + '</a>' : '') + '</div>';
+  const amountStat = (name, value) => '<div><small>' + name + '</small><strong>' + money(value) + '</strong></div>';
+  const options = (values, selected) => values.map(([v, n]) => '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+
+  const sortedRows = () => [...Store.data.rows].reverse().sort((a, b) => b.day - a.day);
+
+  function rowHtml(r) {
+    const bill = Store.data.bills.find((b) => b.paid === r.id);
+    const income = r.category === 'income';
+    const open = bill ? 'href="#bills"' : 'data-edit="' + esc(r.id) + '"';
+    const tag = bill ? 'a' : 'button';
+    return '<' + tag + ' ' + open + ' class="row" aria-label="' + esc(r.name) + (bill ? '，查看对应账单' : '，编辑记录') + '">' +
+      glyph(r.category) + '<span class="row-label"><b>' + esc(r.name) + '</b><small>' + label(r.category) + ' · ' + esc(r.member) + '</small></span>' +
+      '<time>11/' + String(r.day).padStart(2, '0') + '</time><strong class="' + (income ? 'positive' : '') + '">' + (income ? '+' : '−') + money(r.amount) + '</strong></' + tag + '>';
   }
-  return { income, expense, balance: income - expense };
-}
-export function catSpent(data, month, catId) {
-  let s = 0;
-  for (const t of data.transactions) {
-    if (t.type === 'expense' && t.category === catId && t.date.slice(0, 7) === month) s += t.amount;
+
+  function billRowHtml(b, withAction) {
+    const paid = Boolean(b.paid);
+    return '<div class="bill-row"><span class="date-tile"><small>11 月</small><b>' + b.day + '</b></span>' +
+      '<span class="row-label"><b>' + esc(b.name) + '</b><small>' + label(b.category) + ' · ' + (paid ? '已入账' : '待支付') + '</small></span>' +
+      '<strong>' + money(b.amount) + '</strong>' +
+      (withAction ? '<button class="quiet" data-' + (paid ? 'undo' : 'pay') + '="' + esc(b.id) + '">' + (paid ? '撤销入账' : '登记支付') + '</button>' : '') + '</div>';
   }
-  return s;
-}
-export function budgetTotal(data) { return CATEGORIES.reduce((s, c) => s + (data.budgets[c.id] || 0), 0); }
-export function budgetRemaining(data, month) { return budgetTotal(data) - monthTotals(data, month).expense; }
-export function catName(data, id) { const c = CATEGORIES.find((x) => x.id === id); return c ? c.name : '未分类'; }
-export function catColor(id) { const c = CATEGORIES.find((x) => x.id === id); return c ? c.color : '#8A7D6B'; }
 
-function billStatus(bill, month) {
-  const paid = bill.paidMonths.includes(month);
-  const day = bill.day;
-  let daysLeft = null;
-  if (month === TODAY.slice(0, 7)) {
-    const todayDay = Number(TODAY.slice(8, 10));
-    daysLeft = day - todayDay;
+  // ---------- 现金走势 SVG：实线为实际余额，虚线为待付预测 ----------
+  function cashChart(flow, selectedDay) {
+    const W = 500, H = 153, L = 49, R = 14, T = 13, B = 25;
+    const vals = [...flow.days.map((d) => d.cash), ...flow.days.map((d) => d.projected)];
+    const min = Math.min(0, ...vals), max = Math.max(100, ...vals);
+    const rough = (max - min) / 3, order = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 5, 10].map((n) => n * order).find((n) => n >= rough);
+    const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+    const x = (day) => L + (W - L - R) * day / 30;
+    const y = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
+    const pt = (day, v) => x(day).toFixed(2) + ',' + y(v).toFixed(2);
+    const actual = flow.days.slice(0, flow.asOf + 1).map((d) => pt(d.day, d.cash)).join(' ');
+    const forecast = [pt(flow.asOf, flow.current), ...flow.days.slice(flow.asOf).map((d) => pt(d.day, d.projected))].join(' ');
+    const ticks = [];
+    for (let v = lo; v <= hi; v += step) {
+      const text = Math.abs(v) >= 100000 ? Number((v / 1000000).toFixed(2)) + '万' : String(v / 100);
+      ticks.push('<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 7) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + text + '</text>');
+    }
+    const sel = flow.days[selectedDay ?? flow.asOf];
+    const selVal = sel.day >= flow.asOf ? sel.projected : sel.cash;
+    const peak = flow.days.slice(0, flow.asOf + 1).reduce((a, b) => (a.cash >= b.cash ? a : b));
+    const tagX = Math.max(L + 4, Math.min(W - 112, x(peak.day) - 20));
+    const tagY = Math.max(1, y(peak.cash) - 25);
+    const tag = peak.day && peak.day !== sel.day
+      ? '<g class="peak-tag"><circle cx="' + x(peak.day) + '" cy="' + y(peak.cash) + '" r="3.5"/><rect x="' + tagX + '" y="' + tagY + '" rx="4" width="95" height="18"/><text x="' + (tagX + 7) + '" y="' + (tagY + 13) + '">11/' + peak.day + ' · 月内高点</text></g>' : '';
+    return '<svg class="cash-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="十一月每日可用现金走势，月底预计' + money(flow.end) + '"><g class="axes">' + ticks.join('') + '</g>' +
+      '<polygon points="' + pt(0, lo) + ' ' + actual + ' ' + pt(flow.asOf, lo) + '" fill="#cce1d1" opacity=".73"/>' +
+      '<polyline points="' + actual + '" fill="none" stroke="#317b65" stroke-width="3" stroke-linejoin="round"/>' +
+      '<polyline points="' + forecast + '" fill="none" stroke="#bc6939" stroke-width="3" stroke-dasharray="4 3"/>' +
+      '<path d="M' + x(sel.day) + ' ' + T + 'V' + y(selVal) + '" stroke="#9dac96" stroke-dasharray="3 4"/><circle cx="' + x(sel.day) + '" cy="' + y(selVal) + '" r="4.4" fill="#234d41" stroke="#fff" stroke-width="2"/>' +
+      tag + [1, 7, 14, 21, 30].map((d) => '<text class="date-axis" x="' + x(d) + '" y="' + (H - 4) + '" text-anchor="middle">' + d + '日</text>').join('') + '</svg>';
   }
-  return { paid, daysLeft };
-}
+  const cashLegend = () => '<div class="chart-key"><span>实际余额</span><span>待付预测</span></div>';
 
-// ---------- 通用小组件 ----------
-export function monthSwitcher(month) {
-  const i = MONTHS.indexOf(month);
-  const prev = MONTHS[Math.max(0, i - 1)];
-  const next = MONTHS[Math.min(MONTHS.length - 1, i + 1)];
-  const opts = MONTHS.map((m) => `<option value="${m}"${m === month ? ' selected' : ''}>${monthLabel(m)}</option>`).join('');
-  return `<div class="month-switch">
-    <button class="btn ghost" data-act="month-set" data-month="${prev}" ${i === 0 ? 'disabled' : ''} aria-label="上个月">‹</button>
-    <select id="month-select" aria-label="选择月份">${opts}</select>
-    <button class="btn ghost" data-act="month-set" data-month="${next}" ${i === MONTHS.length - 1 ? 'disabled' : ''} aria-label="下个月">›</button>
-  </div>`;
-}
-
-function catBar(cat, spent, budget) {
-  const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
-  const remain = budget - spent;
-  const over = remain < 0;
-  return `<div class="cat-row">
-    <div class="cat-head"><span class="dot" style="background:${cat.color}"></span><span class="cat-name">${cat.name}</span>
-      <span class="cat-nums">${fmt(spent)} / ${fmt(budget)}</span></div>
-    <div class="bar"><div class="bar-fill${over ? ' over' : ''}" style="width:${pct}%;background:${cat.color}"></div></div>
-    <div class="cat-foot"><span>${pct}%</span><span class="${over ? 'over-text' : ''}">${over ? `已超支 ${fmt(-remain)}` : `还剩 ${fmt(remain)}`}</span></div>
-  </div>`;
-}
-
-function chartSVG(data, month) {
-  const totals = MONTHS.map((m) => ({ m, ...monthTotals(data, m) }));
-  const max = Math.max(...totals.map((t) => Math.max(t.income, t.expense)), 1);
-  const W = 640, H = 230, base = 190, top = 34, gw = W / 6, bw = 26;
-  let bars = '';
-  totals.forEach((t, i) => {
-    const cx = gw * i + gw / 2;
-    const ih = Math.max(2, Math.round(((t.income / max) * (base - top))));
-    const eh = Math.max(2, Math.round(((t.expense / max) * (base - top))));
-    const sel = t.m === month;
-    bars += `<g data-act="chart-month" data-month="${t.m}" class="chart-g${sel ? ' sel' : ''}">
-      <rect x="${cx - bw - 4}" y="${base - ih}" width="${bw}" height="${ih}" rx="4" fill="#B7CDB0"><title>${monthLabel(t.m)}收入 ${fmt(t.income)}</title></rect>
-      <rect x="${cx + 4}" y="${base - eh}" width="${bw}" height="${eh}" rx="4" fill="#557A68"><title>${monthLabel(t.m)}支出 ${fmt(t.expense)}</title></rect>
-      <text x="${cx}" y="${base - Math.max(ih, eh) - 8}" text-anchor="middle" class="chart-val">${fmt(t.expense)}</text>
-      <text x="${cx}" y="${base + 18}" text-anchor="middle" class="chart-mon${sel ? ' sel' : ''}">${monthShort(t.m)}</text>
-      ${sel ? `<rect x="${cx - 34}" y="${base + 26}" width="68" height="3" rx="1.5" fill="#557A68"/>` : ''}
-    </g>`;
-  });
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="近 6 个月收支柱状图">
-    <line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#E3E0D5"/>
-    <text x="8" y="18" class="chart-legend"><tspan fill="#7A9B6D">■</tspan> 收入　<tspan fill="#557A68">■</tspan> 支出（点某月可切换）</text>
-    ${bars}</svg>`;
-}
-
-function txRow(t) {
-  const isInc = t.type === 'income';
-  return `<li class="tx-row">
-    <span class="dot" style="background:${isInc ? '#7A9B6D' : catColor(t.category)}"></span>
-    <span class="tx-main"><span class="tx-note">${esc(t.note)}</span>
-      <span class="tx-sub">${dateLabel(t.date)} · ${isInc ? '收入' : catName(null, t.category)}</span></span>
-    <span class="tx-amt ${isInc ? 'inc' : 'exp'}">${isInc ? '+' : '-'}${fmt(t.amount)}</span>
-    <span class="tx-ops"><button class="mini" data-act="edit-tx" data-id="${t.id}">编辑</button>
-    <button class="mini danger" data-act="del-tx" data-id="${t.id}">删除</button></span>
-  </li>`;
-}
-
-// ---------- 总览 ----------
-export function overviewView(C) {
-  const { data, month } = C;
-  const tot = monthTotals(data, month);
-  const bTot = budgetTotal(data);
-  const bRem = budgetRemaining(data, month);
-  const txs = txInMonth(data, month);
-  const tips = [];
-  // 剩余最少的分类
-  let tight = null;
-  for (const c of CATEGORIES) {
-    const rem = (data.budgets[c.id] || 0) - catSpent(data, month, c.id);
-    if (!tight || rem < tight.rem) tight = { name: c.name, rem };
+  // ---------- 总览 ----------
+  function overview() {
+    const book = Store.data, s = Store.summary(), flow = Store.cashForecast();
+    const free = s.remaining - s.due;
+    const pending = book.bills.filter((b) => !b.paid).sort((a, b) => a.day - b.day);
+    const goals = Store.goalBalances();
+    const usedPct = Math.min(100, (s.expense / s.cap) * 100);
+    const used = Object.keys(book.caps).sort((a, b) => s.spent[b] - s.spent[a]);
+    const mix = used.map((id) => '<a aria-label="' + label(id) + '，查看支出" href="#ledger?cat=' + id + '" style="width:' + (s.expense ? 100 * s.spent[id] / s.expense : 0) + '%;background:' + accent(id) + '"></a>').join('');
+    const meter = (id) => {
+      const cap = book.caps[id], spent = s.spent[id], rate = spent / cap;
+      return '<a class="meter-row" href="#ledger?cat=' + id + '"><span class="meter-name"><i style="background:' + accent(id) + '"></i>' + label(id) + '</span>' +
+        '<span class="mini-bar"><i style="width:' + Math.min(100, rate * 100) + '%;background:' + accent(id) + '"></i></span>' +
+        '<strong>' + money(spent) + '</strong><small class="' + (rate > 1 ? 'over' : '') + '">' + (rate > 1 ? '超 ' + money(spent - cap) : Math.round(rate * 100) + '%') + '</small></a>';
+    };
+    const mini = (g) => {
+      const rate = Math.round((g.balance * 100) / g.target);
+      return '<a class="saving-mini" href="#goals"><span><b>' + esc(g.name) + '</b><em>' + rate + '%</em></span>' +
+        '<span class="goal-line"><i style="width:' + Math.min(100, rate) + '%"></i></span><small>' + money(g.balance) + ' / ' + money(g.target) + '</small></a>';
+    };
+    const stat = (name, val, link) => '<a href="' + link + '" class="overview-stat"><small>' + name + '</small><b>' + money(val) + '</b></a>';
+    return heading('十一月家庭账本', '<div class="as-of">记账截至 <b>11 月 ' + flow.asOf + ' 日</b></div>') +
+      '<section class="budget-ticket"><div class="available"><span class="ticket-label">付清账单后，本月预算可用</span><strong>' + money(free) + '</strong>' +
+      '<small>预算 ' + money(s.cap) + ' 减去已花和待付</small><canvas id="market-art" aria-hidden="true"></canvas></div>' +
+      '<div class="ticket-right"><div class="ticket-stats">' +
+      stat('本月收入', s.income, '#ledger?cat=income') + stat('已记支出', s.expense, '#ledger?type=expense') + stat('待付账单', s.due, '#bills') + '</div>' +
+      '<div class="ticket-bar"><i style="width:' + usedPct + '%"></i><i style="width:' + Math.min(100 - usedPct, (s.due / s.cap) * 100) + '%"></i></div>' +
+      '<div class="ticket-caption"><span>已用预算 ' + Math.round((s.expense / s.cap) * 100) + '%</span><a href="#budgets">预算分配</a></div></div></section>' +
+      '<div class="dashboard-grid">' +
+      '<section class="panel"><div class="kicker">支出构成</div>' + sectionTitle('分类支出与预算', '#budgets', '调整预算') +
+      '<div class="expense-mix">' + mix + '</div><div class="meter-labels"><span>分类</span><span>预算使用</span><span>已支出</span><span>进度</span></div><div class="meters">' + used.map(meter).join('') + '</div></section>' +
+      '<section class="panel"><div class="kicker">现金</div>' + sectionTitle('十一月现金走势', '#cash', '逐日查看') +
+      '<div class="chart-top"><div><small>当前可用现金</small><strong>' + money(flow.current) + '</strong></div>' + cashLegend() + '</div>' +
+      cashChart(flow) + '<a class="forecast-note" href="#cash?day=' + flow.low.day + '">余下日程最低预计 <b>11/' + flow.low.day + ' · ' + money(flow.low.projected) + '</b></a></section>' +
+      '<section class="panel task-card"><div class="kicker">付款</div>' + sectionTitle('接下来要付', '#bills', '全部账单') +
+      (pending.length ? pending.slice(0, 2).map((b) => billRowHtml(b, true)).join('') : '<p>本月账单已结清。</p>') + '</section>' +
+      '<section class="panel task-card"><div class="kicker">储蓄</div>' + sectionTitle('全家的储蓄目标', '#goals', '存入目标') +
+      '<div class="goal-pair">' + goals.slice(0, 2).map(mini).join('') + '</div></section>' +
+      '<section class="panel latest"><div class="kicker">流水</div>' + sectionTitle('最近收支', '#ledger', '全部 ' + book.rows.length + ' 笔') +
+      sortedRows().slice(0, 2).map(rowHtml).join('') + '</section></div>';
   }
-  if (tight) tips.push(`${tight.name}本月还可用 ${fmt(tight.rem)}`);
-  const unpaid = data.bills.filter((b) => !b.paidMonths.includes(month));
-  const due = unpaid.map((b) => ({ b, ...billStatus(b, month) })).filter((x) => x.daysLeft !== null && x.daysLeft >= 0).sort((a, b) => a.daysLeft - b.daysLeft)[0];
-  if (due) tips.push(`距${due.b.name}账单到期还有 ${due.daysLeft} 天`);
-  const cats = CATEGORIES.map((c) => catBar(c, catSpent(data, month, c.id), data.budgets[c.id] || 0)).join('');
-  const recent = txs.slice(0, 6).map(txRow).join('');
-  const bills = data.bills.map((b) => {
-    const st = billStatus(b, month);
-    return `<li class="bill-row"><span class="bill-name">${esc(b.name)}</span>
-      <span class="bill-sub">每月 ${b.day} 日 · ${fmt(b.amount)}</span>
-      <span class="bill-state ${st.paid ? 'paid' : 'due'}">${st.paid ? '已付' : (st.daysLeft !== null && st.daysLeft >= 0 ? `${st.daysLeft} 天后到期` : '待付')}</span></li>`;
-  }).join('');
-  return `
-  <section class="hero card">
-    <div class="hero-top"><div><p class="hello">你好，这个家这个月的账本</p>
-      <h1>${monthLabel(month)}总览</h1></div>${monthSwitcher(month)}</div>
-    <div class="big-remain"><span class="big-label">本月预算还可花（预算剩余，不是银行余额）</span>
-      <span class="big-num">${fmt(bRem)}</span></div>
-    <div class="summary">
-      <div class="sum"><span class="sum-label">本月收入</span><span class="sum-num inc">${fmt(tot.income)}</span></div>
-      <div class="sum"><span class="sum-label">本月支出</span><span class="sum-num exp">${fmt(tot.expense)}</span></div>
-      <div class="sum"><span class="sum-label">本月结余</span><span class="sum-num">${fmt(tot.balance)}</span></div>
-      <div class="sum"><span class="sum-label">月支出预算</span><span class="sum-num">${fmt(bTot)}</span></div>
-    </div>
-    <button class="btn primary big" data-act="add-tx">＋ 记一笔</button>
-  </section>
-  <div class="grid-2">
-    <section class="card"><h2>分类预算进度</h2><div class="cat-list">${cats}</div>
-      <a class="card-link" href="#/plan">去调整预算与账单 →</a></section>
-    <section class="card"><h2>近 6 个月收支</h2>${chartSVG(data, month)}
-      <p class="hint">点柱子可切换到对应月份。</p></section>
-  </div>
-  <div class="grid-2">
-    <section class="card"><h2>近期账单</h2><ul class="bill-list">${bills}</ul>
-      <a class="card-link" href="#/plan">去管理账单 →</a></section>
-    <section class="card"><h2>实用提示</h2><ul class="tip-list">${tips.map((t) => `<li>${t}</li>`).join('')}</ul>
-      <h2 class="sub">最近流水</h2><ul class="tx-list">${recent || '<li class="empty">本月暂无流水</li>'}</ul>
-      <a class="card-link" href="#/transactions">查看全部流水 →</a></section>
-  </div>`;
-}
 
-// ---------- 收支明细 ----------
-export function transactionsView(C) {
-  const { data, month, filter } = C;
-  let list = txInMonth(data, month);
-  if (filter.type !== 'all') list = list.filter((t) => t.type === filter.type);
-  if (filter.cat !== 'all') list = list.filter((t) => t.category === filter.cat);
-  const inc = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const exp = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-  const catOpts = CATEGORIES.map((c) => `<option value="${c.id}"${filter.cat === c.id ? ' selected' : ''}>${c.name}</option>`).join('');
-  return `
-  <section class="page-head card"><div><h1>收支明细</h1><p class="hello">${monthLabel(month)} · 共 ${list.length} 笔</p></div>
-    <div class="head-ops">${monthSwitcher(month)}
-    <button class="btn primary" data-act="add-tx">＋ 记一笔</button></div></section>
-  <section class="card"><div class="filters">
-    <label>类型 <select id="f-type"><option value="all"${filter.type === 'all' ? ' selected' : ''}>全部</option>
-      <option value="income"${filter.type === 'income' ? ' selected' : ''}>收入</option>
-      <option value="expense"${filter.type === 'expense' ? ' selected' : ''}>支出</option></select></label>
-    <label>分类 <select id="f-cat"><option value="all">全部分类</option>${catOpts}</select></label>
-    <span class="filter-sum">筛选结果：收入 ${fmt(inc)} · 支出 ${fmt(exp)}</span>
-    <button class="btn ghost" data-act="export-csv">导出 CSV</button>
-  </div>
-  <ul class="tx-list">${list.map(txRow).join('') || '<li class="empty">没有符合条件的流水</li>'}</ul></section>`;
-}
+  // ---------- 收支明细 ----------
+  function ledger(params) {
+    const cat = params.get('cat') || (params.get('type') === 'expense' ? 'expenses' : '');
+    return heading('收支明细', family()) + '<section class="panel all-ledger">' + sectionTitle('十一月流水', '', '') +
+      '<div class="filters"><label class="search">' + icon('search') + '<input type="search" id="search-records" aria-label="搜索收支名称" placeholder="搜索收支名称"></label>' +
+      '<label><span>分类</span><select id="filter-cat">' + options([['', '全部分类'], ['expenses', '全部支出'], ['income', HeJian.incomeLabel], ...Object.keys(cats).map((c) => [c, label(c)])], cat) + '</select></label>' +
+      '<label><span>成员</span><select id="filter-member">' + options([['', '全部成员'], ...HeJian.members.map((m) => [m, m])], '') + '</select></label></div>' +
+      '<p id="filter-total" class="filter-total" aria-live="polite"></p><div id="records-list"></div></section>';
+  }
+  function updateRecords() {
+    const q = document.querySelector('#search-records').value.trim().toLowerCase();
+    const c = document.querySelector('#filter-cat').value, m = document.querySelector('#filter-member').value;
+    const rows = sortedRows().filter((r) =>
+      (!c || (c === 'expenses' ? r.category !== 'income' : r.category === c)) &&
+      (!m || r.member === m) && r.name.toLowerCase().includes(q));
+    const sum = (isIncome) => rows.reduce((n, r) => n + ((r.category === 'income') === isIncome ? r.amount : 0), 0);
+    document.querySelector('#filter-total').textContent = rows.length + ' 笔　·　收入 ' + money(sum(true)) + '　/　支出 ' + money(sum(false));
+    document.querySelector('#records-list').innerHTML = rows.length
+      ? rows.map(rowHtml).join('')
+      : '<p class="empty">没有匹配的收支。可以更换分类、成员或搜索词。</p>';
+  }
 
-// ---------- 预算与账单 ----------
-export function planView(C) {
-  const { data, month, editCat } = C;
-  const tot = monthTotals(data, month);
-  const bTot = budgetTotal(data);
-  const bRem = budgetRemaining(data, month);
-  const cats = CATEGORIES.map((c) => {
-    const spent = catSpent(data, month, c.id);
-    const budget = data.budgets[c.id] || 0;
-    const remain = budget - spent;
-    const over = remain < 0;
-    const pct = budget > 0 ? Math.min(100, Math.round((spent / budget) * 100)) : 0;
-    const edit = editCat === c.id
-      ? `<form class="budget-edit" data-form="budget" data-cat="${c.id}">
-          <label>月预算 <input type="number" name="amount" min="0" step="10" value="${budget}" required> 元</label>
-          <button class="btn primary small" type="submit">保存</button>
-          <button class="btn ghost small" type="button" data-act="cancel-edit">取消</button></form>`
-      : `<button class="mini" data-act="edit-budget" data-cat="${c.id}">编辑预算</button>`;
-    return `<li class="plan-cat"><span class="dot" style="background:${c.color}"></span>
-      <span class="plan-cat-name">${c.name}</span>
-      <span class="plan-cat-nums">已花 ${fmt(spent)} / 预算 ${fmt(budget)}</span>
-      <span class="plan-cat-rem ${over ? 'over-text' : ''}">${over ? `超支 ${fmt(-remain)}` : `剩余 ${fmt(remain)}`}</span>
-      <span class="plan-cat-bar"><span class="bar"><span class="bar-fill${over ? ' over' : ''}" style="width:${pct}%;background:${c.color}"></span></span></span>
-      ${edit}</li>`;
-  }).join('');
-  const bills = data.bills.map((b) => {
-    const st = billStatus(b, month);
-    return `<li class="bill-row big"><span class="bill-name">${esc(b.name)}</span>
-      <span class="bill-sub">每月 ${b.day} 日 · ${fmt(b.amount)} · ${catName(data, b.category)}</span>
-      <span class="bill-state ${st.paid ? 'paid' : 'due'}">${st.paid ? '已付' : (st.daysLeft !== null && st.daysLeft >= 0 ? `${st.daysLeft} 天后到期` : '待付')}</span>
-      <span class="bill-ops">${st.paid
-        ? `<button class="mini" data-act="unpay-bill" data-id="${b.id}">撤销支付</button>`
-        : `<button class="mini primary-mini" data-act="pay-bill" data-id="${b.id}">标记已付</button>`}
-      <button class="mini" data-act="edit-bill" data-id="${b.id}">编辑</button>
-      <button class="mini danger" data-act="del-bill" data-id="${b.id}">删除</button></span></li>`;
-  }).join('');
-  return `
-  <section class="page-head card"><div><h1>预算与账单</h1>
-    <p class="hello">${monthLabel(month)} · 支出 ${fmt(tot.expense)} · 预算 ${fmt(bTot)} · 剩余 ${fmt(bRem)}</p></div>
-    <div class="head-ops">${monthSwitcher(month)}</div></section>
-  <section class="card"><h2>分类预算</h2><ul class="plan-list">${cats}</ul>
-    <p class="hint">超支会直接写出超出多少，不只靠颜色提示。改完预算，总览与图表会同步更新。</p></section>
-  <section class="card"><div class="card-head"><h2>固定账单</h2>
-    <button class="btn primary small" data-act="add-bill">＋ 添加账单</button></div>
-    <ul class="bill-list">${bills}</ul>
-    <p class="hint">标记已付会自动生成一条关联支出；撤销支付会删掉对应的那条流水，避免重复记账。待付账单不提前算进已花金额。本站只做站内提醒，不发系统通知。</p></section>`;
-}
+  // ---------- 分类预算 ----------
+  function budgetTransferBox() {
+    const book = Store.data, ids = Object.keys(book.caps);
+    const ranked = ids.slice().sort((a, b) => Store.freeBudget(book, b) - Store.freeBudget(book, a));
+    const from = ranked[0], to = ranked[ranked.length - 1];
+    const need = Math.max(0, -Store.freeBudget(book, to));
+    const amount = Math.min(need, Math.max(0, Store.freeBudget(book, from)));
+    const planned = book.bills.filter((b) => !b.paid && b.category === to).reduce((n, b) => n + b.amount, 0);
+    const context = need
+      ? label(to) + (planned ? '预留 ' + money(planned) + ' 待付款后' : '当前') + '还差 ' + money(need) + '。'
+      : '各分类都能覆盖已登记的支出与待付款。';
+    const pick = (id) => options(ids.map((c) => [c, label(c)]), id);
+    return '<section class="transfer-box"><div><h2>给分类挪一点预算</h2><p>' + context + ' 调配不改变总预算。</p></div>' +
+      '<form id="transfer-form"><label>从<select name="from">' + pick(from) + '</select></label>' +
+      '<label>转到<select name="to">' + pick(to) + '</select></label>' +
+      '<label>金额（元）<input name="amount" type="number" min=".01" step=".01" required value="' + (amount ? (amount / 100).toFixed(2) : '') + '"></label>' +
+      '<button class="primary">确认调配</button><output id="transfer-preview" aria-live="polite"></output></form></section>';
+  }
+  function previewTransfer(form) {
+    if (!form) return;
+    const f = form.elements, a = Math.round(Number(f.amount.value) * 100);
+    const free = Store.freeBudget(Store.data, f.from.value);
+    const dest = Store.freeBudget(Store.data, f.to.value);
+    const capLeft = Store.data.caps[f.from.value] - 1;
+    const ok = f.from.value !== f.to.value && a > 0 && a <= Math.min(free, capLeft);
+    const out = form.querySelector('output');
+    out.textContent = f.from.value === f.to.value ? '请选择两个不同的分类。'
+      : !a ? '可调出 ' + money(Math.max(0, free)) + '，填写金额可试算。'
+      : !ok ? '预留待付款后，最多可调出 ' + money(Math.max(0, Math.min(free, capLeft))) + '。'
+      : '调配后，' + label(f.from.value) + ' 可用 ' + money(free - a) + '，' + label(f.to.value) + ' 可用 ' + money(dest + a) + '（均已预留账单）。';
+    form.querySelector('button').disabled = !ok;
+  }
+  function budgets() {
+    const s = Store.summary();
+    const over = Object.keys(cats).filter((id) => s.spent[id] > Store.data.caps[id]);
+    const cards = Object.keys(cats).map((id) => {
+      const cap = Store.data.caps[id], spent = s.spent[id], left = cap - spent;
+      const pct = Math.round((100 * spent) / cap);
+      return '<article class="panel envelope" style="--accent:' + accent(id) + '"><header>' + glyph(id) + '<h2>' + label(id) + '</h2>' +
+        '<button data-cap="' + id + '" class="icon-btn" aria-label="调整' + label(id) + '预算">' + icon('edit') + '</button></header>' +
+        '<div class="budget-amount"><b>' + money(spent) + '</b><small> / ' + money(cap) + '</small></div>' +
+        '<div class="bar"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
+        '<div class="envelope-foot"><span class="' + (left < 0 ? 'warn' : '') + '">' + (left < 0 ? '超出 ' : '可用 ') + money(Math.abs(left)) + '</span><a href="#ledger?cat=' + id + '">查看明细</a></div></article>';
+    }).join('');
+    return heading('分类预算', family()) +
+      '<div class="summary-strip">' + amountStat('月度总预算', s.cap) + amountStat('已经使用', s.expense) + amountStat('预算余额', s.remaining) + '</div>' +
+      budgetTransferBox() +
+      '<div class="section-head"><h2>六个预算信封</h2><small>' + (over.length ? over.map(label).join('、') + ' 已超预算' : '各项均在预算内') + '</small></div>' +
+      '<div class="envelopes">' + cards + '</div>';
+  }
 
-// ---------- 储蓄目标 ----------
-export function goalsView(C) {
-  const { data } = C;
-  const cards = data.goals.map((g) => {
-    const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
-    return `<article class="card goal-card"><div class="card-head"><h2>${esc(g.name)}</h2>
-      <span class="goal-pct">${pct}%</span></div>
-      <div class="bar big"><div class="bar-fill" style="width:${pct}%"></div></div>
-      <p class="goal-nums">已存 <strong>${fmt(g.saved)}</strong> · 目标 ${fmt(g.target)} · 还差 ${fmt(Math.max(0, g.target - g.saved))}</p>
-      <p class="hint">${esc(g.note || '')}${g.deadline ? ` · 期限 ${g.deadline}` : ''}</p>
-      <div class="goal-ops"><a class="btn ghost small" href="#/goals/${g.id}">查看详情</a>
-        <button class="btn primary small" data-act="goal-in" data-id="${g.id}">存入</button>
-        <button class="btn ghost small" data-act="goal-out" data-id="${g.id}">取出</button>
-        <button class="mini" data-act="edit-goal" data-id="${g.id}">编辑</button></div></article>`;
-  }).join('');
-  return `
-  <section class="page-head card"><div><h1>储蓄目标</h1>
-    <p class="hello">存入与取出只是目标进度记录，转存不算消费，不会计入支出。</p></div>
-    <div class="head-ops"><button class="btn primary" data-act="add-goal">＋ 新建目标</button></div></section>
-  <div class="grid-2">${cards}</div>`;
-}
+  // ---------- 家庭账单 ----------
+  function bills() {
+    const all = Store.data.bills;
+    const pending = all.filter((b) => !b.paid).sort((a, b) => a.day - b.day);
+    const paid = all.filter((b) => b.paid).sort((a, b) => b.day - a.day);
+    const s = Store.summary();
+    return heading('家庭账单', '<button data-new-bill class="secondary">＋ 添加待付</button>') +
+      '<div class="summary-strip">' + amountStat('待付合计 · ' + pending.length + ' 笔', s.due) +
+      amountStat('已付合计 · ' + paid.length + ' 笔', paid.reduce((n, b) => n + b.amount, 0)) +
+      amountStat('预留后预算', s.remaining - s.due) + '</div>' +
+      '<div class="bill-columns"><section class="panel">' + sectionTitle('待付日程', '', '') +
+      (pending.map((b) => billRowHtml(b, true)).join('') || '<p>本月账单已结清。</p>') + '</section>' +
+      '<section class="panel">' + sectionTitle('已付记录', '', '') +
+      (paid.map((b) => billRowHtml(b, true)).join('') || '<p>还没有入账的账单。</p>') + '</section></div>';
+  }
 
-export function goalDetailView(C, id) {
-  const g = C.data.goals.find((x) => x.id === id);
-  if (!g) return `<section class="card"><h1>目标不存在</h1><a href="#/goals">返回储蓄目标 →</a></section>`;
-  const pct = g.target > 0 ? Math.min(100, Math.round((g.saved / g.target) * 100)) : 0;
-  const hist = [...g.history].sort((a, b) => (a.date < b.date ? 1 : -1)).map((h) => `<li class="tx-row">
-      <span class="dot" style="background:${h.type === 'in' ? '#7A9B6D' : '#B85F3D'}"></span>
-      <span class="tx-main"><span class="tx-note">${h.type === 'in' ? '存入' : '取出'}${h.note ? ' · ' + esc(h.note) : ''}</span>
-      <span class="tx-sub">${dateLabel(h.date)}</span></span>
-      <span class="tx-amt ${h.type === 'in' ? 'inc' : 'exp'}">${h.type === 'in' ? '+' : '-'}${fmt(h.amount)}</span></li>`).join('');
-  return `
-  <section class="card"><a class="card-link" href="#/goals">← 返回储蓄目标</a>
-    <div class="card-head"><h1>${esc(g.name)}</h1><span class="goal-pct">${pct}%</span></div>
-    <div class="bar big"><div class="bar-fill" style="width:${pct}%"></div></div>
-    <p class="goal-nums">已存 <strong>${fmt(g.saved)}</strong> · 目标 ${fmt(g.target)} · 还差 ${fmt(Math.max(0, g.target - g.saved))}</p>
-    <p class="hint">${esc(g.note || '')}${g.deadline ? ` · 期限 ${g.deadline}` : ''}</p>
-    <div class="goal-ops"><button class="btn primary small" data-act="goal-in" data-id="${g.id}">存入</button>
-      <button class="btn ghost small" data-act="goal-out" data-id="${g.id}">取出</button>
-      <button class="mini" data-act="edit-goal" data-id="${g.id}">编辑目标</button></div></section>
-  <section class="card"><h2>变动记录</h2><ul class="tx-list">${hist || '<li class="empty">暂无记录</li>'}</ul></section>`;
-}
+  // ---------- 现金日历 ----------
+  function cashPage(params) {
+    const book = Store.data, flow = Store.cashForecast();
+    const n = Number(params.get('day'));
+    const day = Number.isInteger(n) && n >= 1 && n <= 30 ? n : flow.asOf;
+    const pick = flow.days[day];
+    const cells = flow.days.slice(1).map((d) => {
+      const net = d.income - d.expense - d.saved - d.pending;
+      const text = !net ? '—' : (net > 0 ? '+' : '−') + money(Math.abs(net));
+      const compact = Math.abs(net) >= 100000
+        ? (net > 0 ? '+' : '−') + Number((Math.abs(net) / 100000).toFixed(1)) + '千'
+        : text.replace('¥', '');
+      return '<a href="#cash?day=' + d.day + '" class="cal-day ' + (d.pending ? 'due-day' : net > 0 ? 'in-day' : '') + '" ' +
+        (day === d.day ? 'aria-current="date"' : '') + ' aria-label="11月' + d.day + '日，净额' + text + '"><b>' + d.day + '</b>' +
+        '<small><span>' + text + '</span><em>' + compact + '</em></small></a>';
+    }).join('');
+    const entries = pick.items.map((i) => '<div class="day-entry"><span><b>' + esc(i.name) + '</b><small>' + i.type + '</small></span>' +
+      '<strong class="' + (i.amount > 0 ? 'positive' : '') + '">' + (i.amount >= 0 ? '+' : '−') + money(Math.abs(i.amount)) + '</strong></div>').join('');
+    return heading('现金日历', '<button class="secondary" data-opening>设置月初现金</button>') +
+      '<div class="summary-strip">' + amountStat('月初可用现金', book.plan.opening) + amountStat('当前可用现金', flow.current) + amountStat('月底预计现金', flow.end) + '</div>' +
+      '<div class="cash-layout"><section class="panel"><div class="section-head"><h2>11 月逐日收支</h2><small>点击日期查款项</small></div>' +
+      '<div class="calendar">' + ['一', '二', '三', '四', '五', '六', '日'].map((d) => '<span class="weekday">' + d + '</span>').join('') +
+      '<span class="blank-days" aria-hidden="true"></span>' + cells + '</div>' +
+      '<p class="cal-key">绿底为净流入 · 杏色为含待付账单的日期</p></section>' +
+      '<div class="cash-side"><section class="panel"><div class="kicker">' + (pick.pending || day > flow.asOf ? '预计日结' : '实际日结') + '</div><h2>11 月 ' + day + ' 日</h2>' +
+      (entries || '<p class="empty">当天没有已登记的收支或账单。</p>') +
+      '<div class="day-end"><span>日终可用现金</span><strong>' + money(day >= flow.asOf ? pick.projected : pick.cash) + '</strong></div></section>' +
+      '<section class="panel"><div class="section-head"><h2>月底走向</h2></div>' + cashLegend() + cashChart(flow, day) +
+      '<p class="form-note">含已登记的储蓄转入和待付账单。到期未付的款项按记账日预留。</p></section></div></div>';
+  }
 
-// ---------- 弹窗表单 ----------
-export function txModal(C, tx) {
-  const isEdit = !!tx;
-  const t = tx || { type: 'expense', category: 'food', amount: '', date: TODAY, note: '' };
-  const catOpts = CATEGORIES.map((c) => `<option value="${c.id}"${t.category === c.id ? ' selected' : ''}>${c.name}</option>`).join('');
-  return `<div class="modal-back" data-act="close-modal"></div><div class="modal" role="dialog" aria-label="${isEdit ? '编辑流水' : '记一笔'}">
-    <h2>${isEdit ? '编辑流水' : '记一笔'}</h2>
-    <form data-form="tx" data-id="${tx ? tx.id : ''}">
-      <label>类型 <select name="type"><option value="expense"${t.type === 'expense' ? ' selected' : ''}>支出</option>
-        <option value="income"${t.type === 'income' ? ' selected' : ''}>收入</option></select></label>
-      <label>金额（元） <input type="number" name="amount" min="0.01" step="0.01" value="${t.amount}" required></label>
-      <label>分类 <select name="category">${catOpts}</select></label>
-      <label>日期 <input type="date" name="date" value="${t.date}" required></label>
-      <label>备注 <input type="text" name="note" value="${esc(t.note)}" maxlength="40" placeholder="如：超市采购"></label>
-      <p class="hint">金额必须大于 0；日期和分类必填。保存后流水、总览数字、预算进度、图表立即更新。</p>
-      <div class="form-ops"><button class="btn primary" type="submit">保存</button>
-      <button class="btn ghost" type="button" data-act="close-modal">取消</button></div>
-    </form></div>`;
-}
+  // ---------- 储蓄目标 ----------
+  function goalsPage() {
+    const book = Store.data, goals = Store.goalBalances();
+    const total = (k) => goals.reduce((n, g) => n + g[k], 0);
+    const flow = Store.cashForecast();
+    const cards = goals.map((g) => {
+      const pct = Math.round((100 * g.balance) / g.target);
+      return '<article class="panel savings-card"><div class="section-head"><h2>' + esc(g.name) + '</h2><strong>' + pct + '%</strong></div>' +
+        '<div class="saved-value">' + money(g.balance) + ' <small>/ ' + money(g.target) + '</small></div>' +
+        '<div class="goal-line"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
+        '<div class="envelope-foot"><span>还差 ' + money(Math.max(0, g.target - g.balance)) + '</span><button data-deposit="' + esc(g.id) + '" class="quiet">转入储蓄</button></div></article>';
+    }).join('');
+    const records = [...book.plan.transfers].reverse().sort((a, b) => b.day - a.day).map((t) =>
+      '<div class="day-entry"><time>11/' + t.day + '</time><b>' + esc(goals.find((g) => g.id === t.goal).name) + '</b>' +
+      '<strong>' + money(t.amount) + '</strong><button class="quiet" data-reverse="' + esc(t.id) + '">撤销转入</button></div>').join('');
+    return heading('家庭储蓄目标', '<button class="secondary" data-goal>＋ 新建目标</button>') +
+      '<div class="summary-strip">' + amountStat('已存入目标', total('balance')) + amountStat('本月新存', total('added')) + amountStat('当前可用现金', flow.current) + '</div>' +
+      '<div class="goal-cards">' + cards + '</div>' +
+      '<section class="panel goal-records">' + sectionTitle('本月存入记录', '', '') +
+      '<p class="table-key">转入会减少可用现金，日常支出和分类预算保持独立。</p>' +
+      (records || '<p>尚无转入记录，可以从任一目标存入第一笔。</p>') + '</section>';
+  }
 
-export function billModal(C, bill) {
-  const isEdit = !!bill;
-  const b = bill || { name: '', amount: '', day: 1, category: 'utilities' };
-  const catOpts = CATEGORIES.map((c) => `<option value="${c.id}"${b.category === c.id ? ' selected' : ''}>${c.name}</option>`).join('');
-  return `<div class="modal-back" data-act="close-modal"></div><div class="modal" role="dialog" aria-label="${isEdit ? '编辑账单' : '添加账单'}">
-    <h2>${isEdit ? '编辑账单' : '添加账单'}</h2>
-    <form data-form="bill" data-id="${bill ? bill.id : ''}">
-      <label>名称 <input type="text" name="name" value="${esc(b.name)}" maxlength="20" required placeholder="如：宽带"></label>
-      <label>金额（元） <input type="number" name="amount" min="0.01" step="0.01" value="${b.amount}" required></label>
-      <label>每月到期日 <input type="number" name="day" min="1" max="28" value="${b.day}" required></label>
-      <label>分类 <select name="category">${catOpts}</select></label>
-      <div class="form-ops"><button class="btn primary" type="submit">保存</button>
-      <button class="btn ghost" type="button" data-act="close-modal">取消</button></div>
-    </form></div>`;
-}
-
-export function goalModal(C, goal) {
-  const isEdit = !!goal;
-  const g = goal || { name: '', target: '', deadline: '', note: '' };
-  return `<div class="modal-back" data-act="close-modal"></div><div class="modal" role="dialog" aria-label="${isEdit ? '编辑目标' : '新建目标'}">
-    <h2>${isEdit ? '编辑目标' : '新建目标'}</h2>
-    <form data-form="goal" data-id="${goal ? goal.id : ''}">
-      <label>目标名称 <input type="text" name="name" value="${esc(g.name)}" maxlength="20" required placeholder="如：换新车"></label>
-      <label>目标金额（元） <input type="number" name="target" min="1" step="1" value="${g.target}" required></label>
-      <label>期限（可选，如 2027-07） <input type="month" name="deadline" value="${g.deadline || ''}"></label>
-      <label>备注 <input type="text" name="note" value="${esc(g.note || '')}" maxlength="40"></label>
-      <div class="form-ops"><button class="btn primary" type="submit">保存</button>
-      <button class="btn ghost" type="button" data-act="close-modal">取消</button></div>
-    </form></div>`;
-}
-
-export function goalMoveModal(C, goalId, kind) {
-  const g = C.data.goals.find((x) => x.id === goalId);
-  if (!g) return '';
-  const isIn = kind === 'in';
-  return `<div class="modal-back" data-act="close-modal"></div><div class="modal" role="dialog" aria-label="${isIn ? '存入' : '取出'}">
-    <h2>${isIn ? '存入' : '取出'} · ${esc(g.name)}</h2>
-    <p class="hint">已存 ${fmt(g.saved)}${isIn ? '' : `，取出不能超过已存金额`}。这只是目标进度记录，不算消费。</p>
-    <form data-form="goal-move" data-id="${g.id}" data-kind="${kind}">
-      <label>金额（元） <input type="number" name="amount" min="0.01" step="0.01" ${isIn ? '' : `max="${g.saved}"`} required></label>
-      <label>备注 <input type="text" name="note" maxlength="40" placeholder="如：每月定存"></label>
-      <div class="form-ops"><button class="btn primary" type="submit">确认${isIn ? '存入' : '取出'}</button>
-      <button class="btn ghost" type="button" data-act="close-modal">取消</button></div>
-    </form></div>`;
-}
+  return { overview, ledger, updateRecords, budgets, bills, cashPage, goalsPage, previewTransfer, options, escape: esc, label, icon, heading, family, amountStat, billRow: billRowHtml };
+})();

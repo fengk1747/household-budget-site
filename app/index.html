@@ -3,39 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>家计本 · 家庭预算</title>
+<meta name="theme-color" content="#163f35">
+<meta name="description" content="禾间账本，林家三口的十一月家庭预算与收支。">
+<link rel="icon" href="data:,">
+<title>禾间账本 · 十一月家庭预算</title>
 <link rel="stylesheet" href="style.css">
-<script type="module" src="main.js"></script>
+<script src="data.js"></script>
+<script src="views.js"></script>
+<script src="main.js" defer></script>
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="26" height="26"><rect x="3" y="5" width="26" height="22" rx="3" fill="#557A68"/><rect x="7" y="9" width="18" height="2.4" rx="1.2" fill="#F7F6EF"/><rect x="7" y="14" width="12" height="2.4" rx="1.2" fill="#DFEAE0"/><path d="M22 22c4-1 6-4 6-8-4 0-7 2-8 5" fill="#B7CDB0"/><circle cx="24" cy="17" r="1.4" fill="#F7F6EF"/></svg></span>
-  <span class="brand-name">家计本</span><span class="brand-sub">家庭预算</span></a>
-  <span class="top-month">2026年11月</span>
-</header>
-<div class="layout">
-  <nav class="sidebar" aria-label="主导航">
-    <a class="brand side-brand" href="#/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="26" height="26"><rect x="3" y="5" width="26" height="22" rx="3" fill="#557A68"/><rect x="7" y="9" width="18" height="2.4" rx="1.2" fill="#F7F6EF"/><rect x="7" y="14" width="12" height="2.4" rx="1.2" fill="#DFEAE0"/><path d="M22 22c4-1 6-4 6-8-4 0-7 2-8 5" fill="#B7CDB0"/><circle cx="24" cy="17" r="1.4" fill="#F7F6EF"/></svg></span>
-    <span class="brand-name">家计本</span></a>
-    <p class="side-note">三口之家的月度账本</p>
-    <a class="nav-link" data-page="overview" href="#/">本月总览</a>
-    <a class="nav-link" data-page="transactions" href="#/transactions">收支明细</a>
-    <a class="nav-link" data-page="plan" href="#/plan">预算与账单</a>
-    <a class="nav-link" data-page="goals" href="#/goals">储蓄目标</a>
-    <div class="side-foot">
-      <button class="btn ghost small" data-act="reset-data">恢复示例数据</button>
-      <p class="side-note">示例数据为虚构，仅保存在本机浏览器，不上传到任何服务器。</p>
-    </div>
-  </nav>
-  <main id="app" class="content"></main>
-</div>
-<nav class="bottomnav" aria-label="手机导航">
-  <a class="nav-link" data-page="overview" href="#/">总览</a>
-  <a class="nav-link" data-page="transactions" href="#/transactions">收支</a>
-  <a class="nav-link" data-page="plan" href="#/plan">预算</a>
-  <a class="nav-link" data-page="goals" href="#/goals">目标</a>
+<header class="mast"><div class="mast-inner">
+<a href="#overview" class="brand" aria-label="禾间账本首页"><b class="brandmark" aria-hidden="true"><i></i><i></i><i></i></b>禾间账本</a>
+<nav aria-label="账本导航">
+<a href="#overview"><svg viewBox="0 0 24 24"><path d="M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z"/></svg>月度总览</a>
+<a href="#ledger"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zm3 5h8m-8 4h8"/></svg>收支明细</a>
+<a href="#budgets"><svg viewBox="0 0 24 24"><path d="M3 5h18v15H3zm0 1 9 7 9-7"/></svg>分类预算</a>
+<a href="#bills"><svg viewBox="0 0 24 24"><path d="M5 3h12l2 3v15H5zm3 5h6m-6 4h8m-8 4h5"/></svg>家庭账单</a>
+<a href="#cash"><svg viewBox="0 0 24 24"><path d="M3 6h18v15H3zm0 4h18M7 3v5m10-5v5M6 17l4-3 3 2 5-4"/></svg>现金日历</a>
+<a href="#goals"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 18v-4m5 4V9m5 9V4M5 9l5-5 3 2"/></svg>储蓄目标</a>
 </nav>
-<div id="modal" hidden></div>
-<footer class="page-foot">家计本 · 家庭预算网站 · 示例数据仅供演示</footer>
+<button class="primary add" data-new><span aria-hidden="true">＋</span> 记一笔</button>
+<div class="rail-family"><span class="family-seal">林</span><div><b>林家三口</b><small>林予 · 陈舟 · 小满</small></div></div>
+</div></header>
+<main id="content"></main>
+<footer><span>禾间账本 · 三口之家示例账本</span><span id="storage">数据保存在此浏览器</span></footer>
+<dialog id="editor" aria-labelledby="form-title"><form id="entry-form" method="dialog"><div id="fields"></div></form></dialog>
+<div id="notice" role="status"></div>
 </body>
 </html>
